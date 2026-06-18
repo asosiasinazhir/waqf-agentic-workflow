@@ -1,0 +1,60 @@
+version: '3.8'
+
+# Node B — SS.003 + SS.004 — Penerimaan Wakaf
+# ASUS ROG Strix GL504GM (i7-8750H, 16GB RAM, GTX 1060, SSD 98GB)
+# NOTE: Storage 98GB tight — Docker prune weekly, log ship to Node A
+
+services:
+  # Hermes Agent — Penerimaan Workflow
+  hermes-penerimaan:
+    image: hermes-agent:latest
+    container_name: waqf-penerimaan-agent
+    restart: unless-stopped
+    environment:
+      - HERMES_PROFILE=waqf
+      - HERMES_ROLE=penerimaan
+      - HERMES_NODE=node-b
+      - LSP_BWI_SCHEMES=SS.003,SS.004
+      - OLLAMA_HOST=http://ollama:11434
+      - LOG_SHIP_HOST=100.101.211.85  # Node A
+    volumes:
+      - hermes_data:/home/hermes/.hermes
+      - ./hermes/config:/home/hermes/.hermes/config
+    networks:
+      - waqf-network
+
+  # Ollama (Light) — Local LLM for document verification
+  ollama:
+    image: ollama/ollama:latest
+    container_name: waqf-ollama-penerimaan
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    networks:
+      - waqf-network
+    # Pull light models:
+    # docker exec waqf-ollama-penerimaan ollama pull qwen2.5:7b
+    # docker exec waqf-ollama-penerimaan ollama pull phi4
+
+  # Log shipper to Node A
+  promtail:
+    image: grafana/promtail:latest
+    container_name: waqf-promtail
+    restart: unless-stopped
+    volumes:
+      - /var/log:/var/log:ro
+      - ./promtail/config.yml:/etc/promtail/config.yml
+    networks:
+      - waqf-network
+
+volumes:
+  hermes_data:
+  ollama_data:
+
+networks:
+  waqf-network:
+    driver: bridge

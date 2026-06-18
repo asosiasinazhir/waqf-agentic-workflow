@@ -1,0 +1,48 @@
+version: '3.8'
+
+# Node D — SS.007 + SS.008 — Penyaluran Manfaat
+# ZenBook 14 UX433FA (i7-8565U, 16GB RAM, UHD 620, NVMe 512GB)
+# Light models only — phi4, qwen2.5
+
+services:
+  # Hermes Agent — Penyaluran
+  hermes-penyaluran:
+    image: hermes-agent:latest
+    container_name: waqf-penyaluran-agent
+    restart: unless-stopped
+    environment:
+      - HERMES_PROFILE=waqf
+      - HERMES_ROLE=penyaluran
+      - HERMES_NODE=node-d
+      - LSP_BWI_SCHEMES=SS.007,SS.008
+      - OLLAMA_HOST=http://ollama:11434
+    volumes:
+      - hermes_data:/home/hermes/.hermes
+      - ./hermes/config:/home/hermes/.hermes/config
+    networks:
+      - waqf-network
+
+  # Ollama (Secondary) — Light models
+  ollama:
+    image: ollama/ollama:latest
+    container_name: waqf-ollama-penyaluran
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    networks:
+      - waqf-network
+    # Pull light models:
+    # docker exec waqf-ollama-penyaluran ollama pull phi4
+    # docker exec waqf-ollama-penyaluran ollama pull qwen2.5:7b
+
+volumes:
+  hermes_data:
+  ollama_data:
+
+networks:
+  waqf-network:
+    driver: bridge

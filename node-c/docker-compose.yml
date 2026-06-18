@@ -1,0 +1,52 @@
+version: '3.8'
+
+# Node C — SS.005 + SS.006 — Penjagaan Aset
+# MSI Bravo 15 A4DDR (Ryzen 7 4800H, 8GB RAM, RX 5500M, SSD 500GB)
+# NOTE: RAM 8GB — lightweight mode, text-only, no embeddings, no Ollama
+
+services:
+  # Hermes Agent (Lightweight) — Penjagaan
+  hermes-penjagaan:
+    image: hermes-agent:latest
+    container_name: waqf-penjagaan-agent
+    restart: unless-stopped
+    environment:
+      - HERMES_PROFILE=waqf
+      - HERMES_ROLE=penjagaan
+      - HERMES_NODE=node-c
+      - LSP_BWI_SCHEMES=SS.005,SS.006
+      - HERMES_MODE=lightweight
+      - HERMES_FEATURES=text-only,no-embeddings
+    volumes:
+      - hermes_data:/home/hermes/.hermes
+      - ./hermes/config:/home/hermes/.hermes/config
+    networks:
+      - waqf-network
+    # Resource limits for 8GB RAM
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+
+  # Surveillance / IoT Bridge
+  mqtt-broker:
+    image: eclipse-mosquitto:latest
+    container_name: waqf-mqtt
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+    networks:
+      - waqf-network
+
+volumes:
+  hermes_data:
+
+networks:
+  waqf-network:
+    driver: bridge
