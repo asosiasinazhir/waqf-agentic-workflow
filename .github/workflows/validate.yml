@@ -1,0 +1,62 @@
+name: Validate Docker Compose
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'node-*/docker-compose.yml'
+      - 'docker-compose/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'node-*/docker-compose.yml'
+      - 'docker-compose/**'
+
+jobs:
+  validate:
+    name: Validate Compose Files
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Compose
+        run: |
+          docker compose version
+
+      - name: Validate Node A (SS.001+002)
+        run: |
+          echo "🔍 Validating Node A — Pengelolaan & Pengembangan..."
+          docker compose -f node-a/docker-compose.yml config > /dev/null
+          echo "✅ Node A valid"
+
+      - name: Validate Node B (SS.003+004)
+        run: |
+          echo "🔍 Validating Node B — Penerimaan Wakaf..."
+          docker compose -f node-b/docker-compose.yml config > /dev/null
+          echo "✅ Node B valid"
+
+      - name: Validate Node C (SS.005+006)
+        run: |
+          echo "🔍 Validating Node C — Penjagaan Aset..."
+          docker compose -f node-c/docker-compose.yml config > /dev/null
+          echo "✅ Node C valid"
+
+      - name: Validate Node D (SS.007+008)
+        run: |
+          echo "🔍 Validating Node D — Penyaluran Manfaat..."
+          docker compose -f node-d/docker-compose.yml config > /dev/null
+          echo "✅ Node D valid"
+
+      - name: Summary
+        run: |
+          echo ""
+          echo "═══════════════════════════════════════════════════"
+          echo "  All LSP BWI node configs validated ✅"
+          echo "═══════════════════════════════════════════════════"
+          echo "  SS.001+002 — Node A (Pengelolaan) ✅"
+          echo "  SS.003+004 — Node B (Penerimaan) ✅"
+          echo "  SS.005+006 — Node C (Penjagaan) ✅"
+          echo "  SS.007+008 — Node D (Penyaluran) ✅"
+          echo "═══════════════════════════════════════════════════"

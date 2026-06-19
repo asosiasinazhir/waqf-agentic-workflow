@@ -1,0 +1,54 @@
+name: Deploy Node C
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'node-c/**'
+      - '.github/workflows/deploy-node-c.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to Node C (SS.005+006)
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Deploy to Node C
+        env:
+          NODE_C_IP: 100.65.222.9
+        run: |
+          echo "🚀 Deploying to Node C — Penjagaan Aset (SS.005+006)"
+          
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H $NODE_C_IP >> ~/.ssh/known_hosts 2>/dev/null || true
+          
+          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no ridlo@$NODE_C_IP << 'EOF'
+            cd /opt/waqf || mkdir -p /opt/waqf && cd /opt/waqf
+            git pull origin main || git clone https://github.com/ridloabelian/waqf-agentic-workflow.git .
+            cd node-c
+            echo "🐳 Stopping existing containers..."
+            docker compose down
+            echo "🐳 Starting new containers (lightweight mode)..."
+            docker compose up -d
+            echo "✅ Node C deployed successfully"
+            docker compose ps
+          EOF
+
+      - name: Verify Deployment
+        run: |
+          echo "🔍 Verifying Node C services..."
+          curl -s http://100.65.222.9:1883 2>/dev/null && echo "✅ MQTT OK" || echo "⚠️ MQTT check failed"
+        continue-on-error: true

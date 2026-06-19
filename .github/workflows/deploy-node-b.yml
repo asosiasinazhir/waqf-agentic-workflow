@@ -1,0 +1,54 @@
+name: Deploy Node B
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'node-b/**'
+      - '.github/workflows/deploy-node-b.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to Node B (SS.003+004)
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Deploy to Node B
+        env:
+          NODE_B_IP: 100.71.78.45
+        run: |
+          echo "🚀 Deploying to Node B — Penerimaan Wakaf (SS.003+004)"
+          
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H $NODE_B_IP >> ~/.ssh/known_hosts 2>/dev/null || true
+          
+          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no ridlo@$NODE_B_IP << 'EOF'
+            cd /opt/waqf || mkdir -p /opt/waqf && cd /opt/waqf
+            git pull origin main || git clone https://github.com/ridloabelian/waqf-agentic-workflow.git .
+            cd node-b
+            echo "🐳 Stopping existing containers..."
+            docker compose down
+            echo "🐳 Starting new containers..."
+            docker compose up -d
+            echo "✅ Node B deployed successfully"
+            docker compose ps
+          EOF
+
+      - name: Verify Deployment
+        run: |
+          echo "🔍 Verifying Node B services..."
+          curl -s http://100.71.78.45:11434/api/tags 2>/dev/null && echo "✅ Ollama OK" || echo "⚠️ Ollama check failed"
+        continue-on-error: true

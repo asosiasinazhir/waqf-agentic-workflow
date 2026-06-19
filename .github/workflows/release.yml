@@ -1,0 +1,40 @@
+name: Release WAQF Version
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Generate Changelog
+        id: changelog
+        run: |
+          echo "## WAQF Release ${{ github.ref_name }}" > CHANGELOG.md
+          echo "" >> CHANGELOG.md
+          echo "### LSP BWI Scheme Mapping" >> CHANGELOG.md
+          echo "- SS.001+002 — Node A (Pengelolaan & Pengembangan)" >> CHANGELOG.md
+          echo "- SS.003+004 — Node B (Penerimaan Wakaf)" >> CHANGELOG.md
+          echo "- SS.005+006 — Node C (Penjagaan Aset)" >> CHANGELOG.md
+          echo "- SS.007+008 — Node D (Penyaluran Manfaat)" >> CHANGELOG.md
+          echo "- SS.009+010 — Node E (Keuangan & Pelaporan)" >> CHANGELOG.md
+          echo "" >> CHANGELOG.md
+          echo "### Changes" >> CHANGELOG.md
+          git log --oneline --no-decorate $(git describe --tags --abbrev=0 HEAD^)..HEAD >> CHANGELOG.md || true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          body_path: CHANGELOG.md
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
