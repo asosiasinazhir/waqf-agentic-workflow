@@ -15,7 +15,27 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Check configuration
+        id: config
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_OAUTH_SECRET" ]; then
+            echo "tailscale_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tailscale_ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Health check skipped: configure TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET repository secrets."
+          fi
+          if [ -n "$SLACK_WEBHOOK_URL" ]; then
+            echo "slack_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "slack_ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Tailscale
+        if: steps.config.outputs.tailscale_ready == 'true'
         uses: tailscale/github-action@v2
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -23,20 +43,21 @@ jobs:
           tags: tag:ci
 
       - name: Run Health Check
+        if: steps.config.outputs.tailscale_ready == 'true'
         run: |
           chmod +x scripts/health-check.sh
           ./scripts/health-check.sh
-        continue-on-error: true
 
       - name: Upload Results
         uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.config.outputs.tailscale_ready == 'true'
         with:
           name: health-check-results
           path: health-check.log
+          if-no-files-found: warn
 
       - name: Notify on Failure
-        if: failure()
+        if: failure() && steps.config.outputs.slack_ready == 'true'
         uses: slackapi/slack-github-action@v1
         with:
           payload: |
