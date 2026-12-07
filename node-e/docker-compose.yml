@@ -1,0 +1,61 @@
+# Node E — SS.009 + SS.010 — Keuangan & Pelaporan Lembaga Pengelola (Level 9)
+# Hardware: MacBook Pro M4 (Apple M4 ARM64, 16GB RAM, 1.8TB SSD, macOS + OrbStack)
+# NOTE: Ollama & 9Router berjalan native di macOS agar memanfaatkan M4 Neural Engine/Metal GPU.
+
+services:
+  # Hermes Agent — Keuangan & Pelaporan Level 9 (SS.009 + SS.010)
+  hermes-keuangan:
+    build:
+      context: ..
+      dockerfile: orchestrator/Dockerfile
+    image: waqf-hermes-agent:latest
+    container_name: waqf-keuangan-agent
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      HERMES_PROFILE: waqf
+      HERMES_ROLE: keuangan
+      HERMES_NODE: node-e
+      LSP_BWI_SCHEMES: SS.009,SS.010
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      NINEROUTER_URL: ${NINEROUTER_URL:-http://host.docker.internal:4000}
+      OLLAMA_PRIMARY_URL: http://host.docker.internal:11434
+      OLLAMA_SECONDARY_URL: ${OLLAMA_SECONDARY_URL:-http://100.115.177.88:11434}
+      OLLAMA_LIGHT_URL: ${OLLAMA_LIGHT_URL:-http://100.71.78.45:11434}
+      ODOO_URL: ${ODOO_URL:-http://100.101.211.85:8069}
+      ODOO_DB: ${ODOO_DB:-waqf_erp}
+    volumes:
+      - hermes_data:/home/hermes/.hermes
+      - ./hermes/config:/home/hermes/.hermes/config:ro
+    ports:
+      - "8105:8100"
+    networks:
+      - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Node Exporter (Host metrics)
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: waqf-node-exporter-e
+    restart: unless-stopped
+    ports:
+      - "9100:9100"
+    networks:
+      - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  hermes_data:
+
+networks:
+  waqf-network:
+    driver: bridge

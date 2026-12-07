@@ -1,62 +1,65 @@
-name: Validate Docker Compose
+name: Validate WAQF Stack & Agents
 
 on:
   push:
     branches: [main, develop]
     paths:
-      - 'node-*/docker-compose.yml'
-      - 'docker-compose/**'
+      - 'node-*/**'
+      - 'orchestrator/**'
+      - 'scripts/**'
+      - 'shared/**'
+      - 'tests/**'
+      - '.github/workflows/**'
   pull_request:
     branches: [main]
     paths:
-      - 'node-*/docker-compose.yml'
-      - 'docker-compose/**'
+      - 'node-*/**'
+      - 'orchestrator/**'
+      - 'scripts/**'
+      - 'shared/**'
+      - 'tests/**'
+      - '.github/workflows/**'
 
 jobs:
   validate:
-    name: Validate Compose Files
+    name: Validate Compose, Shell Scripts & Orchestrator Tests
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Docker Compose
+      - name: Validate Docker Compose (Nodes A-E)
         run: |
           docker compose version
+          for node in node-a node-b node-c node-d node-e; do
+            echo "Validating ${node}/docker-compose.yml..."
+            docker compose --env-file shared/env.example -f "${node}/docker-compose.yml" config > /dev/null
+          done
 
-      - name: Validate Node A (SS.001+002)
+      - name: Syntax Check Shell Scripts
         run: |
-          echo "🔍 Validating Node A — Pengelolaan & Pengembangan..."
-          docker compose -f node-a/docker-compose.yml config > /dev/null
-          echo "✅ Node A valid"
+          bash -n scripts/*.sh \
+            node-a/postgres/init-databases.sh \
+            node-d/ollama/pull-models.sh \
+            node-e/ollama/pull-models.sh \
+            node-e/setup-macos.sh \
+            node-f/dashboard/launch-kiosk.sh
 
-      - name: Validate Node B (SS.003+004)
-        run: |
-          echo "🔍 Validating Node B — Penerimaan Wakaf..."
-          docker compose -f node-b/docker-compose.yml config > /dev/null
-          echo "✅ Node B valid"
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Validate Node C (SS.005+006)
+      - name: Install Test Dependencies
         run: |
-          echo "🔍 Validating Node C — Penjagaan Aset..."
-          docker compose -f node-c/docker-compose.yml config > /dev/null
-          echo "✅ Node C valid"
+          python -m pip install --upgrade pip
+          pip install pyyaml pytest
 
-      - name: Validate Node D (SS.007+008)
+      - name: Validate Repository Configs & LSP BWI Bindings
         run: |
-          echo "🔍 Validating Node D — Penyaluran Manfaat..."
-          docker compose -f node-d/docker-compose.yml config > /dev/null
-          echo "✅ Node D valid"
+          PYTHONPATH=orchestrator/src python -m waqf_orchestrator validate-configs --repo-root .
 
-      - name: Summary
+      - name: Run Orchestrator & Compliance Test Suite
         run: |
-          echo ""
-          echo "═══════════════════════════════════════════════════"
-          echo "  All LSP BWI node configs validated ✅"
-          echo "═══════════════════════════════════════════════════"
-          echo "  SS.001+002 — Node A (Pengelolaan) ✅"
-          echo "  SS.003+004 — Node B (Penerimaan) ✅"
-          echo "  SS.005+006 — Node C (Penjagaan) ✅"
-          echo "  SS.007+008 — Node D (Penyaluran) ✅"
-          echo "═══════════════════════════════════════════════════"
+          PYTHONPATH=orchestrator/src pytest -v

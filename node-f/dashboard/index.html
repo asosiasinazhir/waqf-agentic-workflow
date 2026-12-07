@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WAQF Cluster Operations Wall — LSP BWI SS.001–SS.010</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1f2937;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --down: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #1e293b;
+      color: var(--muted);
+    }
+    .badge.ok { background: rgba(16, 185, 129, 0.15); color: var(--ok); }
+    .badge.down { background: rgba(239, 68, 68, 0.15); color: var(--down); }
+    .links { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px; }
+    a.btn {
+      text-decoration: none;
+      color: var(--text);
+      background: #1e293b;
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+    }
+    a.btn:hover { border-color: var(--accent); color: var(--accent); }
+    code { color: var(--accent); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>WAQF Agentic Workflow — Cluster Monitor</h1>
+      <div class="sub">Asosiasi Nazhir Indonesia (ANI) · 10 Skema Sertifikasi LSP BWI (SS.001–SS.010)</div>
+    </div>
+    <div id="clock" class="badge">Memuat...</div>
+  </header>
+
+  <section class="grid" id="nodes"></section>
+
+  <section class="links">
+    <a class="btn" href="http://100.101.211.85:3000" target="_blank">Grafana Monitoring</a>
+    <a class="btn" href="http://100.101.211.85:8069" target="_blank">Odoo 19 Wakaf ERP</a>
+    <a class="btn" href="http://100.101.211.85:5678" target="_blank">N8N Automation</a>
+    <a class="btn" href="http://100.101.211.85:9090" target="_blank">Prometheus Metrics</a>
+  </section>
+
+  <script>
+    const CLUSTER_NODES = [
+      { id: "Node A (gmktec)", ip: "100.101.211.85", port: 8101, schemes: "SS.001 + SS.002", role: "Pengelolaan & Pengembangan" },
+      { id: "Node B (rog)", ip: "100.71.78.45", port: 8102, schemes: "SS.003 + SS.004", role: "Penerimaan Wakaf" },
+      { id: "Node C (msi)", ip: "100.65.222.9", port: 8103, schemes: "SS.005 + SS.006", role: "Penjagaan Aset (Lightweight)" },
+      { id: "Node D (zenbook)", ip: "100.115.177.88", port: 8104, schemes: "SS.007 + SS.008", role: "Penyaluran Manfaat" },
+      { id: "Node E (macbook-pro)", ip: "100.86.164.2", port: 8105, schemes: "SS.009 + SS.010", role: "Keuangan & Pelaporan Level 9" }
+    ];
+
+    async function probeNode(node) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        const res = await fetch(`http://${node.ip}:${node.port}/health`, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) return { online: false, detail: `HTTP ${res.status}` };
+        const data = await res.json();
+        return { online: data.status === "ok", detail: `mode: ${data.mode || "standard"}` };
+      } catch (err) {
+        clearTimeout(timer);
+        return { online: false, detail: "unreachable" };
+      }
+    }
+
+    async function refresh() {
+      document.getElementById("clock").textContent = new Date().toLocaleString("id-ID");
+      const container = document.getElementById("nodes");
+      const cards = await Promise.all(CLUSTER_NODES.map(async (node) => {
+        const status = await probeNode(node);
+        const cls = status.online ? "ok" : "down";
+        const label = status.online ? "ONLINE" : "OFFLINE";
+        return `
+          <article class="card">
+            <div class="row">
+              <strong>${node.id}</strong>
+              <span class="badge ${cls}">${label}</span>
+            </div>
+            <p class="sub">${node.role}</p>
+            <p><code>${node.schemes}</code> · <code>${node.ip}:${node.port}</code></p>
+            <div class="sub">Detail: ${status.detail}</div>
+          </article>
+        `;
+      }));
+      container.innerHTML = cards.join("");
+    }
+
+    refresh();
+    setInterval(refresh, 15000);
+  </script>
+</body>
+</html>

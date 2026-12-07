@@ -1,29 +1,47 @@
-version: '3.8'
-
-# Node B — SS.003 + SS.004 — Penerimaan Wakaf
-# ASUS ROG Strix GL504GM (i7-8750H, 16GB RAM, GTX 1060, SSD 98GB)
-# NOTE: Storage 98GB tight — Docker prune weekly, log ship to Node A
+# Node B — SS.003 + SS.004 — Penerimaan Harta Benda Wakaf
+# Hardware: ASUS ROG Strix GL504GM (i7-8750H, 16GB RAM, GTX 1060, 98GB SSD)
+# NOTE: Storage 98GB terbatas — rotasi log ketat, ship log ke Loki Node A, prune Docker mingguan.
 
 services:
-  # Hermes Agent — Penerimaan Workflow
+  # Hermes Agent — Penerimaan Workflow (SS.003 + SS.004)
   hermes-penerimaan:
-    image: hermes-agent:latest
+    build:
+      context: ..
+      dockerfile: orchestrator/Dockerfile
+    image: waqf-hermes-agent:latest
     container_name: waqf-penerimaan-agent
     restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
     environment:
-      - HERMES_PROFILE=waqf
-      - HERMES_ROLE=penerimaan
-      - HERMES_NODE=node-b
-      - LSP_BWI_SCHEMES=SS.003,SS.004
-      - OLLAMA_HOST=http://ollama:11434
-      - LOG_SHIP_HOST=100.101.211.85  # Node A
+      HERMES_PROFILE: waqf
+      HERMES_ROLE: penerimaan
+      HERMES_NODE: node-b
+      LSP_BWI_SCHEMES: SS.003,SS.004
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_LIGHT_URL: http://ollama:11434
+      NINEROUTER_URL: ${NINEROUTER_URL:-http://100.86.164.2:4000}
+      OLLAMA_PRIMARY_URL: ${OLLAMA_PRIMARY_URL:-http://100.86.164.2:11434}
+      OLLAMA_SECONDARY_URL: ${OLLAMA_SECONDARY_URL:-http://100.115.177.88:11434}
+      ODOO_URL: ${ODOO_URL:-http://100.101.211.85:8069}
+      ODOO_DB: ${ODOO_DB:-waqf_erp}
+      LOG_SHIP_HOST: ${NODE_A_HOST:-100.101.211.85}
     volumes:
       - hermes_data:/home/hermes/.hermes
-      - ./hermes/config:/home/hermes/.hermes/config
+      - ./hermes/config:/home/hermes/.hermes/config:ro
+    ports:
+      - "8102:8100"
     networks:
       - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # Ollama (Light) — Local LLM for document verification
+  # Ollama (Light) — Verifikasi dokumen lokal
   ollama:
     image: ollama/ollama:latest
     container_name: waqf-ollama-penerimaan
@@ -33,23 +51,63 @@ services:
     ports:
       - "11434:11434"
     environment:
-      - OLLAMA_HOST=0.0.0.0
+      OLLAMA_HOST: 0.0.0.0
+      OLLAMA_KEEP_ALIVE: 5m
     networks:
       - waqf-network
-    # Pull light models:
-    # docker exec waqf-ollama-penerimaan ollama pull qwen2.5:7b
-    # docker exec waqf-ollama-penerimaan ollama pull phi4
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # Log shipper to Node A
+  # Promtail — Ship log Node B ke Loki di Node A untuk hemat SSD 98GB
   promtail:
-    image: grafana/promtail:latest
+    image: grafana/promtail:3.1.0
     container_name: waqf-promtail
     restart: unless-stopped
+    command: -config.file=/etc/promtail/config.yml
+    environment:
+      LOKI_URL: ${LOKI_URL:-http://100.101.211.85:3100/loki/api/v1/push}
     volumes:
       - /var/log:/var/log:ro
-      - ./promtail/config.yml:/etc/promtail/config.yml
+      - ./promtail/config.yml:/etc/promtail/config.yml:ro
     networks:
       - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Node Exporter
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: waqf-node-exporter-b
+    restart: unless-stopped
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+    networks:
+      - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   hermes_data:

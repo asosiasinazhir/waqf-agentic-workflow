@@ -1,28 +1,46 @@
-version: '3.8'
-
-# Node D — SS.007 + SS.008 — Penyaluran Manfaat
-# ZenBook 14 UX433FA (i7-8565U, 16GB RAM, UHD 620, NVMe 512GB)
-# Light models only — phi4, qwen2.5
+# Node D — SS.007 + SS.008 — Penyaluran Manfaat & Hasil Pengembangan
+# Hardware: ZenBook 14 UX433FA (i7-8565U, 16GB RAM, UHD 620, NVMe 512GB)
+# NOTE: CPU U-series low-power — gunakan model ringan (phi4, qwen2.5:7b).
 
 services:
-  # Hermes Agent — Penyaluran
+  # Hermes Agent — Penyaluran Manfaat (SS.007 + SS.008)
   hermes-penyaluran:
-    image: hermes-agent:latest
+    build:
+      context: ..
+      dockerfile: orchestrator/Dockerfile
+    image: waqf-hermes-agent:latest
     container_name: waqf-penyaluran-agent
     restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
     environment:
-      - HERMES_PROFILE=waqf
-      - HERMES_ROLE=penyaluran
-      - HERMES_NODE=node-d
-      - LSP_BWI_SCHEMES=SS.007,SS.008
-      - OLLAMA_HOST=http://ollama:11434
+      HERMES_PROFILE: waqf
+      HERMES_ROLE: penyaluran
+      HERMES_NODE: node-d
+      LSP_BWI_SCHEMES: SS.007,SS.008
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_SECONDARY_URL: http://ollama:11434
+      NINEROUTER_URL: ${NINEROUTER_URL:-http://100.86.164.2:4000}
+      OLLAMA_PRIMARY_URL: ${OLLAMA_PRIMARY_URL:-http://100.86.164.2:11434}
+      OLLAMA_LIGHT_URL: ${OLLAMA_LIGHT_URL:-http://100.71.78.45:11434}
+      ODOO_URL: ${ODOO_URL:-http://100.101.211.85:8069}
+      ODOO_DB: ${ODOO_DB:-waqf_erp}
     volumes:
       - hermes_data:/home/hermes/.hermes
-      - ./hermes/config:/home/hermes/.hermes/config
+      - ./hermes/config:/home/hermes/.hermes/config:ro
+    ports:
+      - "8104:8100"
     networks:
       - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # Ollama (Secondary) — Light models
+  # Ollama (Secondary) — Light models (phi4, qwen2.5:7b)
   ollama:
     image: ollama/ollama:latest
     container_name: waqf-ollama-penyaluran
@@ -32,12 +50,50 @@ services:
     ports:
       - "11434:11434"
     environment:
-      - OLLAMA_HOST=0.0.0.0
+      OLLAMA_HOST: 0.0.0.0
+      OLLAMA_KEEP_ALIVE: 10m
     networks:
       - waqf-network
-    # Pull light models:
-    # docker exec waqf-ollama-penyaluran ollama pull phi4
-    # docker exec waqf-ollama-penyaluran ollama pull qwen2.5:7b
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+        reservations:
+          memory: 2G
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Node Exporter
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: waqf-node-exporter-d
+    restart: unless-stopped
+    ports:
+      - "9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+    networks:
+      - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   hermes_data:

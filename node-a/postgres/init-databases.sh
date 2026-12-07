@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+
+ODOO_DB_NAME="${ODOO_DB:-waqf_erp}"
+N8N_DB_NAME="${N8N_DB:-waqf_n8n}"
+N8N_USER_NAME="${N8N_DB_USER:-n8n}"
+N8N_USER_PASS="${N8N_DB_PASSWORD:-CHANGE_ME_N8N_DB_PASSWORD}"
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+  SELECT 'CREATE DATABASE ${ODOO_DB_NAME} OWNER ${POSTGRES_USER}'
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${ODOO_DB_NAME}')\gexec
+
+  DO \$\$
+  BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '${N8N_USER_NAME}') THEN
+      CREATE ROLE ${N8N_USER_NAME} WITH LOGIN PASSWORD '${N8N_USER_PASS}';
+    END IF;
+  END
+  \$\$;
+
+  SELECT 'CREATE DATABASE ${N8N_DB_NAME} OWNER ${N8N_USER_NAME}'
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${N8N_DB_NAME}')\gexec
+EOSQL

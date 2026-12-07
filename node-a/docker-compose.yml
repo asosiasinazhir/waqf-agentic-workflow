@@ -1,33 +1,49 @@
-version: '3.8'
-
-# Node A — SS.001 + SS.002 — Pengelolaan & Pengembangan
-# GMKtec NucBox K8 Plus (Ryzen 7 8845HS, 12GB RAM, 1TB NVMe, dual 2.5G LAN)
+# Node A — SS.001 + SS.002 — Pengelolaan & Pengembangan Harta Benda Wakaf
+# Hardware: GMKtec NucBox K8 Plus (Ryzen 7 8845HS, 12GB RAM, 1TB NVMe)
 
 services:
-  # PostgreSQL Database (Primary)
+  # PostgreSQL 17 Database (Terpisah untuk Odoo 19 & N8N)
   postgres:
-    image: postgres:16-alpine
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
     container_name: waqf-postgres
     restart: unless-stopped
+    command: >
+      postgres
+      -c shared_buffers=256MB
+      -c effective_cache_size=768MB
+      -c maintenance_work_mem=64MB
+      -c work_mem=16MB
+      -c max_connections=100
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-waqf}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-waqf123}
-      POSTGRES_DB: ${POSTGRES_DB:-waqf_erp}
+      POSTGRES_USER: ${POSTGRES_USER:-odoo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      ODOO_DB: ${ODOO_DB:-waqf_erp}
+      N8N_DB: ${N8N_DB:-waqf_n8n}
+      N8N_DB_USER: ${N8N_DB_USER:-n8n}
+      N8N_DB_PASSWORD: ${N8N_DB_PASSWORD:-CHANGE_ME_N8N_DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     ports:
       - "5432:5432"
     networks:
       - waqf-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-waqf}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-odoo} -d ${POSTGRES_DB:-postgres}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
-  # Odoo ERP — SS.001 + SS.002 Core
+  # Odoo 19 ERP — Core Wakaf PSAK 112/412 & SS.001 + SS.002
   odoo:
-    image: odoo:17
+    image: ${ODOO_IMAGE:-odoo:19.0}
     container_name: waqf-odoo
     restart: unless-stopped
     depends_on:
@@ -36,18 +52,30 @@ services:
     environment:
       HOST: postgres
       PORT: 5432
-      USER: ${POSTGRES_USER:-waqf}
-      PASSWORD: ${POSTGRES_PASSWORD:-waqf123}
+      USER: ${POSTGRES_USER:-odoo}
+      PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASSWORD}
     volumes:
       - odoo_data:/var/lib/odoo
-      - ./odoo/config:/etc/odoo
+      - ./odoo/config/odoo.conf:/etc/odoo/odoo.conf:ro
       - ./odoo/addons:/mnt/extra-addons
     ports:
       - "8069:8069"
+      - "8072:8072"
     networks:
       - waqf-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8069/web/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
 
-  # N8N — Workflow Automation for SS.001 + SS.002
+  # N8N — Workflow Automation (Terisolasi pada database waqf_n8n)
   n8n:
     image: n8nio/n8n:latest
     container_name: waqf-n8n
@@ -59,18 +87,89 @@ services:
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_PORT: 5432
-      DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-waqf_erp}
-      DB_POSTGRESDB_USER: ${POSTGRES_USER:-waqf}
-      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-waqf123}
+      DB_POSTGRESDB_DATABASE: ${N8N_DB:-waqf_n8n}
+      DB_POSTGRESDB_USER: ${N8N_DB_USER:-n8n}
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:-CHANGE_ME_N8N_DB_PASSWORD}
+      N8N_HOST: ${N8N_HOST:-100.101.211.85}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-CHANGE_ME_N8N_ENCRYPTION_KEY_32CHARS}
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://100.101.211.85:5678/}
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-Asia/Jakarta}
+      TZ: ${TZ:-Asia/Jakarta}
       N8N_BASIC_AUTH_ACTIVE: "true"
       N8N_BASIC_AUTH_USER: ${N8N_USER:-admin}
-      N8N_BASIC_AUTH_PASSWORD: ${N8N_PASSWORD:-admin123}
+      N8N_BASIC_AUTH_PASSWORD: ${N8N_PASSWORD:-CHANGE_ME_N8N_PASSWORD}
     volumes:
       - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/home/node/.n8n/workflows:ro
     ports:
       - "5678:5678"
     networks:
       - waqf-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  # WAQF Pengembangan Agent — SS.001 + SS.002
+  hermes-pengembangan:
+    build:
+      context: ..
+      dockerfile: orchestrator/Dockerfile
+    image: waqf-hermes-agent:latest
+    container_name: waqf-pengembangan-agent
+    restart: unless-stopped
+    environment:
+      HERMES_PROFILE: waqf
+      HERMES_ROLE: pengembangan
+      HERMES_NODE: node-a
+      LSP_BWI_SCHEMES: SS.001,SS.002
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      NINEROUTER_URL: ${NINEROUTER_URL:-http://100.86.164.2:4000}
+      OLLAMA_PRIMARY_URL: ${OLLAMA_PRIMARY_URL:-http://100.86.164.2:11434}
+      OLLAMA_SECONDARY_URL: ${OLLAMA_SECONDARY_URL:-http://100.115.177.88:11434}
+      OLLAMA_LIGHT_URL: ${OLLAMA_LIGHT_URL:-http://100.71.78.45:11434}
+      ODOO_URL: http://odoo:8069
+      ODOO_DB: ${ODOO_DB:-waqf_erp}
+    volumes:
+      - hermes_pengembangan_data:/home/hermes/.hermes
+      - ./hermes/config:/home/hermes/.hermes/config:ro
+    ports:
+      - "8101:8100"
+    networks:
+      - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Loki Log Aggregation (Menerima log dari Promtail Node B, dll.)
+  loki:
+    image: grafana/loki:3.1.0
+    container_name: waqf-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    ports:
+      - "3100:3100"
+    networks:
+      - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # Prometheus Monitoring
   prometheus:
@@ -78,7 +177,7 @@ services:
     container_name: waqf-prometheus
     restart: unless-stopped
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
       - "9090:9090"
@@ -87,7 +186,13 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
       - '--web.enable-lifecycle'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # Grafana Dashboard
   grafana:
@@ -96,23 +201,31 @@ services:
     restart: unless-stopped
     depends_on:
       - prometheus
+      - loki
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin123}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-CHANGE_ME_GRAFANA_PASSWORD}
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
-      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
     ports:
       - "3000:3000"
     networks:
       - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # Node Exporter
   node-exporter:
     image: prom/node-exporter:latest
     container_name: waqf-node-exporter
     restart: unless-stopped
+    ports:
+      - "9100:9100"
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
@@ -123,11 +236,18 @@ services:
       - '--path.sysfs=/host/sys'
     networks:
       - waqf-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres_data:
   odoo_data:
   n8n_data:
+  hermes_pengembangan_data:
+  loki_data:
   prometheus_data:
   grafana_data:
 

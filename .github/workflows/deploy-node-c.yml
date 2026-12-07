@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'node-c/**'
+      - 'orchestrator/**'
+      - 'shared/**'
       - '.github/workflows/deploy-node-c.yml'
   workflow_dispatch:
 
@@ -12,12 +14,27 @@ jobs:
   deploy:
     name: Deploy to Node C (SS.005+006)
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Check configuration
+        id: config
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_OAUTH_SECRET" ] && [ -n "$SSH_PRIVATE_KEY" ]; then
+            echo "deploy_ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy_ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Deploy skipped: configure TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET, and SSH_PRIVATE_KEY repository secrets."
+          fi
+
       - name: Setup Tailscale
+        if: steps.config.outputs.deploy_ready == 'true'
         uses: tailscale/github-action@v2
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -25,30 +42,37 @@ jobs:
           tags: tag:ci
 
       - name: Deploy to Node C
+        if: steps.config.outputs.deploy_ready == 'true'
         env:
-          NODE_C_IP: 100.65.222.9
+          NODE_C_IP: ${{ vars.NODE_C_HOST || '100.65.222.9' }}
         run: |
-          echo "🚀 Deploying to Node C — Penjagaan Aset (SS.005+006)"
-          
+          echo "Deploying to Node C (${NODE_C_IP}) — SS.005+006 (lightweight)"
           mkdir -p ~/.ssh
           echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
           chmod 600 ~/.ssh/id_rsa
-          ssh-keyscan -H $NODE_C_IP >> ~/.ssh/known_hosts 2>/dev/null || true
-          
-          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no ridlo@$NODE_C_IP << 'EOF'
-            cd /opt/waqf || mkdir -p /opt/waqf && cd /opt/waqf
-            git pull origin main || git clone https://github.com/ridloabelian/waqf-agentic-workflow.git .
-            cd node-c
-            echo "🐳 Stopping existing containers..."
-            docker compose down
-            echo "🐳 Starting new containers (lightweight mode)..."
-            docker compose up -d
-            echo "✅ Node C deployed successfully"
-            docker compose ps
+          ssh-keyscan -H "$NODE_C_IP" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no ridlo@"$NODE_C_IP" << 'EOF'
+            set -e
+            mkdir -p /opt/waqf && cd /opt/waqf
+            if [ -d .git ]; then
+              git pull origin main
+            else
+              git clone https://github.com/asosiasinazhir/waqf-agentic-workflow.git .
+            fi
+            if [ ! -f /opt/waqf/.env ]; then
+              cp /opt/waqf/shared/env.example /opt/waqf/.env
+            fi
+            cd /opt/waqf/node-c
+            docker compose --env-file /opt/waqf/.env up -d --build
+            docker compose --env-file /opt/waqf/.env ps
           EOF
 
       - name: Verify Deployment
+        if: steps.config.outputs.deploy_ready == 'true'
+        env:
+          NODE_C_IP: ${{ vars.NODE_C_HOST || '100.65.222.9' }}
         run: |
-          echo "🔍 Verifying Node C services..."
-          curl -s http://100.65.222.9:1883 2>/dev/null && echo "✅ MQTT OK" || echo "⚠️ MQTT check failed"
+          timeout 3 bash -c "</dev/tcp/${NODE_C_IP}/1883" && echo "MQTT Broker OK" || echo "MQTT check pending"
+          curl -fsS --max-time 5 "http://${NODE_C_IP}:8103/health" >/dev/null && echo "Agent SS.005+006 OK" || echo "Agent check pending"
         continue-on-error: true
